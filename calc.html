@@ -2058,7 +2058,7 @@
         ];
         const STORAGE_KEY = 'win5_state_v9';
         const STORAGE_KEY_OLD = 'win5_state_v8';
-        const BG_RULE_SELECTION_VERSION = 11;
+        const BG_RULE_SELECTION_VERSION = 12;
         const WIN5_API = "https://win5.cooopew.workers.dev/";
         const BG_COLOR_TABLE_V1 = [
             "#b3d1ff", "#ffc800", "#96c78c", "#e0b3ff", "#afdfe4", "#c8ad9d",
@@ -2206,18 +2206,6 @@
                 label: "1年間で0勝の調教師",
                 color: BG_RULE_COLOR_PALETTE[2],
                 match: row => isBackgroundRuleTarget(row) && isOneYearZeroWin(row, "trainer")
-            },
-            {
-                key: "jockeyVenueWins0FiveYears",
-                label: "5年間で競馬場成績が0勝の騎手",
-                color: BG_RULE_COLOR_PALETTE[3],
-                match: row => isBackgroundRuleTarget(row) && isVenueZeroWin(row, "jockey")
-            },
-            {
-                key: "trainerVenueWins0FiveYears",
-                label: "5年間で競馬場成績が0勝の調教師",
-                color: BG_RULE_COLOR_PALETTE[4],
-                match: row => isBackgroundRuleTarget(row) && isVenueZeroWin(row, "trainer")
             },
             {
                 key: "jockeyPreviousWin5Win",
@@ -2632,8 +2620,6 @@
         async function ensureBackgroundRuleStats(activeRules) {
             const needsJockeySurfaceStats = activeRules.some(rule => rule.key === "jockeyWins0Prob3");
             const needsTrainerSurfaceStats = activeRules.some(rule => rule.key === "trainerWins0Prob3");
-            const needsJockeyVenueStats = activeRules.some(rule => rule.key === "jockeyVenueWins0FiveYears");
-            const needsTrainerVenueStats = activeRules.some(rule => rule.key === "trainerVenueWins0FiveYears");
             const needsJockeyPreviousWin5Win = activeRules.some(rule => rule.key === "jockeyPreviousWin5Win");
             const needsTrainerPreviousWin5Win = activeRules.some(rule => rule.key === "trainerPreviousWin5Win");
             const needsJockeyNoDailyMultiWin5 = activeRules.some(rule => rule.key === "jockeyNoDailyMultiWin5");
@@ -2641,9 +2627,6 @@
             const jobs = [];
             if (needsJockeySurfaceStats || needsTrainerSurfaceStats) {
                 jobs.push(fetchAndApplyBackgroundSurfaceStats());
-            }
-            if (needsJockeyVenueStats || needsTrainerVenueStats) {
-                jobs.push(fetchAndApplyBackgroundVenueStats());
             }
             if (needsJockeyPreviousWin5Win || needsTrainerPreviousWin5Win) {
                 jobs.push(fetchPreviousWin5Persons());
@@ -3767,6 +3750,32 @@
             sync(maxValue);
         }
 
+        function removeRetiredVenueRuleBackgrounds(box) {
+            if (!box.dataset.bgRuleDetails) return;
+            let details;
+            try {
+                details = JSON.parse(box.dataset.bgRuleDetails);
+            } catch {
+                return;
+            }
+            if (!Array.isArray(details)) return;
+
+            const ruleColors = getRuleBgColors(box);
+            const removeIndexes = new Set();
+            let nextIndex = 0;
+            const remainingDetails = details.filter(detail => {
+                // 同色の別条件があっても、適用順で対応する色だけを取り除く。
+                const index = ruleColors.indexOf(String(detail?.color || "").trim(), nextIndex);
+                if (index >= 0) nextIndex = index + 1;
+                if (!/^5年間で競馬場成績が0勝の(?:騎手|調教師)$/.test(String(detail?.label || "").trim())) return true;
+                if (index >= 0) removeIndexes.add(index);
+                return false;
+            });
+            if (remainingDetails.length === details.length) return;
+            box.dataset.ruleBg = serializeBg(ruleColors.filter((_, index) => !removeIndexes.has(index)));
+            box.dataset.bgRuleDetails = remainingDetails.length ? JSON.stringify(remainingDetails) : "";
+        }
+
         function restoreState() {
             let data = localStorage.getItem(STORAGE_KEY);
             if (!data) {
@@ -3777,7 +3786,9 @@
 
             try {
                 const state = JSON.parse(data);
-                const resetRuleBackgrounds = state.bgRuleSelectionVersion !== BG_RULE_SELECTION_VERSION;
+                const savedBgRuleVersion = Number(state.bgRuleSelectionVersion || 0);
+                const dropVenueRuleBackgrounds = savedBgRuleVersion === 11;
+                const resetRuleBackgrounds = !dropVenueRuleBackgrounds && savedBgRuleVersion !== BG_RULE_SELECTION_VERSION;
 
                 if (state.raceInfo) window.raceInfo = state.raceInfo;
                 if (state.raceTimes) window.raceTimes = state.raceTimes;
@@ -3817,14 +3828,9 @@
                         })
                         .filter(key => valid.has(key));
                     selectedBgRuleKeys = new Set(migratedKeys);
-                    const savedBgRuleVersion = Number(state.bgRuleSelectionVersion || 0);
                     if (savedBgRuleVersion < 10) {
                         selectedBgRuleKeys.add("jockeyWins0Prob3");
                         selectedBgRuleKeys.add("trainerWins0Prob3");
-                    }
-                    if (savedBgRuleVersion < BG_RULE_SELECTION_VERSION) {
-                        selectedBgRuleKeys.add("jockeyVenueWins0FiveYears");
-                        selectedBgRuleKeys.add("trainerVenueWins0FiveYears");
                     }
                 }
                 if (state.bgRuleColors && typeof state.bgRuleColors === "object") {
@@ -3835,7 +3841,7 @@
                     // 0勝条件の旧デフォルト色（4番・5番）だけを新しい
                     // デフォルト色（2番・3番）へ移行する。ユーザーが
                     // 任意に変更した色は保持する。
-                    if (Number(state.bgRuleSelectionVersion || 0) < 10) {
+                    if (savedBgRuleVersion < 10) {
                         if (state.bgRuleColors.jockeyWins0Prob3 === BG_RULE_COLOR_PALETTE[3]) {
                             bgRuleColors.jockeyWins0Prob3 = BG_RULE_COLOR_PALETTE[1];
                         }
@@ -3878,6 +3884,7 @@
                             box.dataset.manualBg = (val.manualBg || ((source === "manual" || source === "mixed") ? b : "") || "").toString();
                             box.dataset.ruleBg = (val.ruleBg || (source === "rule" ? b : "") || "").toString();
                             box.dataset.bgRuleDetails = (val.bgRuleDetails || "").toString();
+                            if (dropVenueRuleBackgrounds) removeRetiredVenueRuleBackgrounds(box);
                         }
 
                         applyMarkBackground(sel, !!getEffectiveMark(box));
@@ -3949,7 +3956,7 @@
                 applyPersonDisplay();
                 sortAllRaces(currentSortKey);
                 lastState = data;
-                if (resetRuleBackgrounds) saveState();
+                if (resetRuleBackgrounds || dropVenueRuleBackgrounds) saveState();
             } catch (e) {
                 console.warn("restoreState: 保存データの復元に失敗しました", e);
             }
@@ -6178,17 +6185,8 @@
             return fetchAndApplyBackgroundStats("1", [], "jstatsSurface1", "tstatsSurface1");
         }
 
-        async function fetchAndApplyBackgroundVenueStats() {
-            return fetchAndApplyBackgroundStats("5", ["venue"], "jstatsVenue5", "tstatsVenue5");
-        }
-
         function isOneYearZeroWin(row, person = "jockey") {
             const statsKey = person === "trainer" ? "tstatsSurface1" : "jstatsSurface1";
-            return isWinsAtMost(row?.dataset?.[statsKey], 0);
-        }
-
-        function isVenueZeroWin(row, person = "jockey") {
-            const statsKey = person === "trainer" ? "tstatsVenue5" : "jstatsVenue5";
             return isWinsAtMost(row?.dataset?.[statsKey], 0);
         }
 
