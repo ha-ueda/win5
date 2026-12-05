@@ -2182,7 +2182,7 @@
                 row?.dataset?.[person === "trainer" ? "tid" : "jid"] || "",
             ).trim();
         }
-        // 1年間0勝条件は、出走数にかかわらず勝利数だけで判定する。
+        // 1年間の条件は、馬場・出走数を問わずWIN5の勝利数だけで判定する。
         const BACKGROUND_RULES = [
             {
                 key: "redOdds",
@@ -2197,15 +2197,19 @@
             },
             {
                 key: "jockeyWins0Prob3",
-                label: "1年間で0勝の騎手",
-                color: BG_RULE_COLOR_PALETTE[1],
-                match: row => isBackgroundRuleTarget(row) && isOneYearZeroWin(row, "jockey")
+                label: "1年間で2勝以下の騎手",
+                getColor: row => getPersonRuleColor("jockeyOneYear", rowPersonColorKey(row, "jockey")),
+                swatchBackground: AUTO_RULE_SWATCH_BACKGROUND,
+                colorEditable: false,
+                match: row => matchesOneYearLowWinRule(row, "jockey")
             },
             {
                 key: "trainerWins0Prob3",
-                label: "1年間で0勝の調教師",
-                color: BG_RULE_COLOR_PALETTE[2],
-                match: row => isBackgroundRuleTarget(row) && isOneYearZeroWin(row, "trainer")
+                label: "1年間で3勝以下の調教師",
+                getColor: row => getPersonRuleColor("trainerOneYear", rowPersonColorKey(row, "trainer")),
+                swatchBackground: AUTO_RULE_SWATCH_BACKGROUND,
+                colorEditable: false,
+                match: row => matchesOneYearLowWinRule(row, "trainer")
             },
             {
                 key: "jockeyPreviousWin5Win",
@@ -2626,7 +2630,7 @@
             const needsTrainerNoDailyMultiWin5 = activeRules.some(rule => rule.key === "trainerNoDailyMultiWin5");
             const jobs = [];
             if (needsJockeySurfaceStats || needsTrainerSurfaceStats) {
-                jobs.push(fetchAndApplyBackgroundSurfaceStats());
+                jobs.push(fetchAndApplyBackgroundWin5Stats());
             }
             if (needsJockeyPreviousWin5Win || needsTrainerPreviousWin5Win) {
                 jobs.push(fetchPreviousWin5Persons());
@@ -5907,6 +5911,7 @@
                 const keysByRow = new Map();
                 const racesByKey = new Map();
                 const previousRacesByKey = new Map();
+                const lowWinRacesByKey = new Map();
                 const previousPeople = person === "jockey" ? jockeyPreviousWin5WinIds : trainerPreviousWin5WinIds;
                 for (const row of rows) {
                     const keys = rowPersonLookupKeys(row, person);
@@ -5915,16 +5920,21 @@
                     const race = String(row.dataset.race || "").trim();
                     if (!race) continue;
                     const isPrevious = !!previousPeople && keys.some(key => previousPeople.has(key));
+                    const isLowWin = isOneYearLowWin(row, person);
                     for (const key of keys) {
                         if (!racesByKey.has(key)) racesByKey.set(key, new Set());
                         racesByKey.get(key).add(race);
+                        if (isLowWin) {
+                            if (!lowWinRacesByKey.has(key)) lowWinRacesByKey.set(key, new Set());
+                            lowWinRacesByKey.get(key).add(race);
+                        }
                         if (isPrevious) {
                             if (!previousRacesByKey.has(key)) previousRacesByKey.set(key, new Set());
                             previousRacesByKey.get(key).add(race);
                         }
                     }
                 }
-                people.set(person, { keysByRow, racesByKey, previousRacesByKey });
+                people.set(person, { keysByRow, racesByKey, previousRacesByKey, lowWinRacesByKey });
             }
             backgroundRuleEvaluation = { rows, people, personColors: null };
             try {
@@ -5947,7 +5957,7 @@
                 }
             }
             for (const [row, matches] of matchesByRow) {
-                matchesByRow.set(row, matches.filter(rule => matchesBackgroundRuleRaceThreshold(rule, ruleRaceCounts.get(rule.key), row)));
+                matchesByRow.set(row, matches.filter(rule => hasBackgroundRuleRaceThreshold(rule, ruleRaceCounts.get(rule.key))));
             }
             return { ruleRaceCounts, matchesByRow };
         }
@@ -5981,54 +5991,12 @@
             return `${parsed.wins}-${parsed.seconds}-${parsed.thirds}-${parsed.others} ${rate.toFixed(1)}%`;
         }
 
-        function getRaceSurface(row) {
-            const race = Number(row?.dataset?.race);
-            if (!Number.isFinite(race) || race < 1 || race > TOTAL_RACES) return "";
-            const course = extractCourse((window.raceCourses || [])[race - 1]);
-            const m = course.match(/^(芝|ダ)/);
-            return m ? m[1] : "";
-        }
-
         function getBackgroundRuleRaceKey(rule, row) {
-            const race = String(row?.dataset?.race || "").trim();
-            if (!race) return "";
-            // 0勝条件は芝・ダートを分けてレース数を数える。
-            if (isSameSurfaceWinsRule(rule)) {
-                const surface = getRaceSurface(row);
-                return surface ? `${surface}:${race}` : "";
-            }
-            return race;
-        }
-
-        function isSameSurfaceWinsRule(rule) {
-            return rule?.key === "jockeyWins0Prob3" || rule?.key === "trainerWins0Prob3";
+            return String(row?.dataset?.race || "").trim();
         }
 
         function hasBackgroundRuleRaceThreshold(rule, raceKeys) {
-            if (!(raceKeys instanceof Set)) return false;
-            if (!isSameSurfaceWinsRule(rule)) {
-                return raceKeys.size >= 2;
-            }
-            const countsBySurface = new Map();
-            raceKeys.forEach(key => {
-                const surface = String(key).split(":", 1)[0];
-                if (!surface) return;
-                countsBySurface.set(surface, (countsBySurface.get(surface) || 0) + 1);
-            });
-            return [...countsBySurface.values()].some(count => count >= 2);
-        }
-
-        function matchesBackgroundRuleRaceThreshold(rule, raceKeys, row) {
-            if (!hasBackgroundRuleRaceThreshold(rule, raceKeys)) return false;
-            if (!isSameSurfaceWinsRule(rule)) return true;
-            const surface = getRaceSurface(row);
-            if (!surface || !(raceKeys instanceof Set)) return false;
-            const prefix = `${surface}:`;
-            let count = 0;
-            raceKeys.forEach(key => {
-                if (String(key).startsWith(prefix)) count++;
-            });
-            return count >= 2;
+            return raceKeys instanceof Set && raceKeys.size >= 2;
         }
 
         async function fetchDailyMultiWinPersons5Years() {
@@ -6099,14 +6067,14 @@
             return requestPromise;
         }
 
-        async function fetchStatsJson(person, years, keys) {
+        async function fetchStatsJson(person, years, keys, mode = "combo") {
             const q = [...new Set(keys)].sort().join(",");
-            const cacheKey = JSON.stringify({ mode: "combo", years: String(years), person, q });
+            const cacheKey = JSON.stringify({ mode, years: String(years), person, q });
             if (statsFetchCache.has(cacheKey)) return statsFetchCache.get(cacheKey);
             if (statsFetchInFlight.has(cacheKey)) return statsFetchInFlight.get(cacheKey);
             const pending = Promise.resolve().then(async () => {
                 const u = new URL("stats", WIN5_API);
-                u.searchParams.set("mode", "combo");
+                u.searchParams.set("mode", mode);
                 u.searchParams.set("years", String(years));
                 u.searchParams.set("person", person);
                 u.searchParams.set("q", q);
@@ -6136,11 +6104,13 @@
                 && datasetKeys.every(key => statsApplyRequests.get(key) === request);
         }
 
-        async function fetchAndApplyBackgroundStats(years, modes, jockeyDatasetKey, trainerDatasetKey) {
+        async function fetchAndApplyBackgroundStats(years, modes, jockeyDatasetKey, trainerDatasetKey, mode = "combo") {
             const isCurrentRequest = beginStatsApplication([jockeyDatasetKey, trainerDatasetKey]);
             const raceInfo = window.raceInfo || [];
             const raceCourses = window.raceCourses || [];
-            const keysPerRace = getStatsKeysForModes(modes, raceInfo, raceCourses);
+            const keysPerRace = mode === "win5"
+                ? Array(TOTAL_RACES).fill("win5")
+                : getStatsKeysForModes(modes, raceInfo, raceCourses);
             const validKeys = [...new Set(keysPerRace.filter(key => key))];
             document.querySelectorAll('.custom-select').forEach(sel => {
                 sel.dataset[jockeyDatasetKey] = "";
@@ -6149,7 +6119,7 @@
             if (validKeys.length === 0) return;
 
             try {
-                const json = await fetchStatsJson("both", years, validKeys);
+                const json = await fetchStatsJson("both", years, validKeys, mode);
                 if (!isCurrentRequest()) return;
                 if (!json.ok || !json.stats?.jockey || !json.stats?.trainer) return;
 
@@ -6181,13 +6151,26 @@
             }
         }
 
-        async function fetchAndApplyBackgroundSurfaceStats() {
-            return fetchAndApplyBackgroundStats("1", [], "jstatsSurface1", "tstatsSurface1");
+        async function fetchAndApplyBackgroundWin5Stats() {
+            return fetchAndApplyBackgroundStats("1", [], "jstatsWin51", "tstatsWin51", "win5");
         }
 
-        function isOneYearZeroWin(row, person = "jockey") {
-            const statsKey = person === "trainer" ? "tstatsSurface1" : "jstatsSurface1";
-            return isWinsAtMost(row?.dataset?.[statsKey], 0);
+        function isOneYearLowWin(row, person) {
+            const isTrainer = person === "trainer";
+            const statsKey = isTrainer ? "tstatsWin51" : "jstatsWin51";
+            return isWinsAtMost(row?.dataset?.[statsKey], isTrainer ? 3 : 2);
+        }
+
+        function matchesOneYearLowWinRule(row, person) {
+            if (!isBackgroundRuleTarget(row) || !isOneYearLowWin(row, person)) return false;
+            return withBackgroundRuleEvaluation(({ people }) => {
+                const { keysByRow, lowWinRacesByKey } = people.get(person);
+                const races = new Set();
+                for (const key of keysByRow.get(row) || []) {
+                    for (const race of lowWinRacesByKey.get(key) || []) races.add(race);
+                }
+                return races.size >= 2;
+            });
         }
 
         function isJockeyWithoutDailyMultiWin5Years(row) {
@@ -6303,6 +6286,12 @@
                                 const items = [];
                                 const jid = rowPersonColorKey(sel, "jockey");
                                 const tid = rowPersonColorKey(sel, "trainer");
+                                if (jid && matchesOneYearLowWinRule(sel, "jockey")) {
+                                    items.push(`jockeyOneYear:${jid}`);
+                                }
+                                if (tid && matchesOneYearLowWinRule(sel, "trainer")) {
+                                    items.push(`trainerOneYear:${tid}`);
+                                }
                                 if (jid && isJockeyWithoutDailyMultiWin5Years(sel) && getSelectedJockeyRaceCount(sel) >= 2) {
                                     items.push(`jockeyNoDaily:${jid}`);
                                 }
