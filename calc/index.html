@@ -1735,6 +1735,7 @@
         <div class="menu-button" onclick="toggleMenu()">
             <span class="menu-icon">☰</span>
         </div>
+        <strong id="stagingBadge" hidden style="position:absolute;right:12px;top:50%;transform:translateY(-50%);background:#fff1cc;color:#824400;padding:4px 10px;border-radius:6px;font-size:13px">検証環境</strong>
         <div class="menu-list" id="globalMenu">
             <a href="../calc/">買い目計算</a>
             <a href="../shushi/">収支計算</a>
@@ -2056,10 +2057,19 @@
             ...Array.from({ length: 15 }, (_, index) => String.fromCodePoint(0x3251 + index)),
             ...Array.from({ length: 15 }, (_, index) => String.fromCodePoint(0x32B1 + index)),
         ];
+        const isStaging = decodeURIComponent(location.pathname).split('/').includes('calc-stg');
+        if (isStaging) {
+            document.title = '【検証】' + document.title;
+            document.getElementById('stagingBadge').hidden = false;
+            for (const link of document.querySelectorAll('#globalMenu a')) {
+                link.href = link.getAttribute('href').replace(/\/$/, '-stg/');
+            }
+        }
         const STORAGE_KEY = 'win5_state_v9';
         const STORAGE_KEY_OLD = 'win5_state_v8';
         const BG_RULE_SELECTION_VERSION = 12;
         const WIN5_API = "https://win5.cooopew.workers.dev/";
+        const MARK_API = isStaging ? WIN5_API + "stg/" : WIN5_API;
         const BG_COLOR_TABLE_V1 = [
             "#b3d1ff", "#ffc800", "#96c78c", "#e0b3ff", "#afdfe4", "#c8ad9d",
             "#e761a4", "#ffadad", "#ffd6a5", "#fdffb6", "#caffbf", "#9bf6ff",
@@ -5382,7 +5392,7 @@
             if (!force && markProfilesFetchPromise) return markProfilesFetchPromise;
 
             markProfilesFetchPromise = (async () => {
-                const url = new URL("mark-profiles", WIN5_API);
+                const url = new URL("mark-profiles", MARK_API);
                 url.searchParams.set("_", String(Date.now()));
                 const response = await fetch(url.toString(), { cache: "no-store" });
                 const text = await response.text();
@@ -5462,7 +5472,7 @@
                 const list = document.getElementById("markPerformanceList");
                 if (list) list.textContent = "読み込み中…";
                 try {
-                    const url = new URL("mark-performance", WIN5_API);
+                    const url = new URL("mark-performance", MARK_API);
                     url.searchParams.set("_", String(Date.now()));
                     const response = await fetch(url.toString(), { cache: "no-store" });
                     const text = await response.text();
@@ -5593,7 +5603,7 @@
             if (!confirm("印が上書きされます。よろしいですか？")) return;
 
             try {
-                const url = new URL("mark-profiles", WIN5_API);
+                const url = new URL("mark-profiles", MARK_API);
                 const response = await fetch(url.toString(), {
                     method: "PUT",
                     cache: "no-store",

@@ -1319,6 +1319,7 @@
         <div class="menu-button" onclick="toggleMenu()">
             <span class="menu-icon">☰</span>
         </div>
+        <strong id="stagingBadge" hidden style="position:absolute;right:12px;top:50%;transform:translateY(-50%);background:#fff1cc;color:#824400;padding:4px 10px;border-radius:6px;font-size:13px">検証環境</strong>
         <div class="menu-list" id="globalMenu">
             <a href="../calc/">買い目計算</a>
             <a href="../shushi/">収支計算</a>
@@ -1514,7 +1515,15 @@
     </div>
 
     <script>
-        const API_URL = "https://shushi.cooopew.workers.dev/";
+        const isStaging = decodeURIComponent(location.pathname).split('/').includes('shushi-stg');
+        if (isStaging) {
+            document.title = '【検証】' + document.title;
+            document.getElementById('stagingBadge').hidden = false;
+            for (const link of document.querySelectorAll('#globalMenu a')) {
+                link.href = link.getAttribute('href').replace(/\/$/, '-stg/');
+            }
+        }
+        const API_URL = "https://shushi.cooopew.workers.dev/" + (isStaging ? "stg/" : "");
         const IMAGE_API_URL = API_URL.replace(/\/$/, "");
         const IMAGE_TOKEN_STORAGE_KEY = "shushi_image_api_token";
 
