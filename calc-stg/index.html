@@ -1800,7 +1800,7 @@
                     </span>
                 </div>
                 <div class="fav-filter-line">
-                    <span class="fav-label">◯ ✓</span>
+                    <span class="fav-label">✓</span>
                     <span class="fav-win-range">
                         <select id="minHimo">
                             <option value="0" selected>0</option>
@@ -1883,9 +1883,6 @@
             <div class="mark-profile-select-wrap">
                 <select id="markProfileSelect" class="mark-profile-select" onchange="syncMarkProfileSaveButton(); syncMarkProfileUpdatedAt();">
                     <option value="上田">上田</option>
-                    <option value="千葉">千葉</option>
-                    <option value="combined">合成</option>
-                    <option value="確定">確定</option>
                 </select>
                 <div id="markProfileUpdatedAt" class="mark-profile-updated-at" aria-live="polite"></div>
             </div>
@@ -2041,8 +2038,8 @@
 
         const TOTAL_RACES = 5;
         const HORSE_MAX = 18;
-        const MARKS = ["", "無", "✓", "◯", "◎"];
-        const isHimoMark = (mark) => mark === "✓" || mark === "◯" || mark === "無";
+        const MARKS = ["", "無", "✓", "◎"];
+        const isHimoMark = (mark) => mark === "✓" || mark === "無";
         function getEffectiveMark(box) {
             if (!box || box.dataset.markAsBlank === "true") return "";
             return String(box.textContent || "").trim();
@@ -3883,7 +3880,7 @@
                         const pEl = sel.querySelector('.odds-bottom');
                         const noEl = sel.querySelector('td.col-no');
                         const storedMark = String(val.mark || "").trim();
-                        const m = storedMark === "昇" ? "無" : storedMark;
+                        const m = storedMark === "昇" ? "無" : MARKS.includes(storedMark) ? storedMark : "";
                         const b = (val.bg || "none").toString();
 
                         if (box) {
@@ -4067,7 +4064,7 @@
                 const num = Number(sel.dataset.horse);
                 colorMap[num] = bg;
                 if (v === "◎") favs.push(num);
-                if (v === "✓" || v === "◯") checks.push(num);
+                if (v === "✓") checks.push(num);
                 if (v === "無") none.push(num);
             });
             const all = [...new Set([...favs, ...checks, ...none])];
@@ -5168,7 +5165,7 @@
         let markProfileUpdatedAtRequestId = 0;
         let markPerformanceFetchPromise = null;
         let markProfileSelectedDate = "";
-        const MARK_PROFILE_NAMES = ["上田", "千葉", "確定"];
+        const MARK_PROFILE_NAMES = ["上田"];
         const PROFILE_MARK_VALUES = new Set(MARKS);
 
         function syncMarkProfileSaveButton() {
@@ -5180,12 +5177,10 @@
             const activeDate = String(window.win5SourceDate || "").trim();
             const selectedDate = String(markProfileSelectedDate || activeDate).trim();
             const sameDate = !!activeDate && !!selectedDate && activeDate === selectedDate;
-            saveButton.disabled = select?.value === "combined" || !hasMarks || !sameDate;
+            saveButton.disabled = !hasMarks || !sameDate;
             const selectedProfile = select?.value || "上田";
             const entries = selectedMarkProfileEntries(markProfilesCache, selectedDate, selectedProfile);
-            const hasSavedProfile = selectedProfile === "combined"
-                ? !!entries?.上田?.updatedAt && !!entries?.千葉?.updatedAt
-                : !!entries?.[selectedProfile]?.updatedAt;
+            const hasSavedProfile = !!entries?.[selectedProfile]?.updatedAt;
             if (applyButton) applyButton.disabled = !markProfilesVerified || !sameDate || !hasSavedProfile;
         }
 
@@ -5244,7 +5239,6 @@
         function selectedMarkProfileEntries(profiles, date, profileName = "") {
             const selectedDate = String(date || "").trim();
             const historyProfiles = profiles?.history?.[selectedDate]?.profiles;
-            if (profileName === "確定") return historyProfiles || {};
             if (historyProfiles) return historyProfiles;
             if (selectedDate) {
                 return Object.fromEntries(MARK_PROFILE_NAMES.map(name => [name, { updatedAt: "" }]));
@@ -5279,12 +5273,6 @@
                 const profiles = await fetchMarkProfiles();
                 if (requestId !== markProfileUpdatedAtRequestId) return;
                 const entries = selectedMarkProfileEntries(profiles, selectedDate, selected);
-                if (selected === "combined") {
-                    const ueda = formatMarkProfileUpdatedAt(entries?.上田?.updatedAt);
-                    const chiba = formatMarkProfileUpdatedAt(entries?.千葉?.updatedAt);
-                    display.textContent = `上田：${ueda || "未保存"}　千葉：${chiba || "未保存"}`;
-                    return;
-                }
                 const updatedAt = formatMarkProfileUpdatedAt(entries?.[selected]?.updatedAt);
                 display.textContent = `更新日：${updatedAt || "未保存"}`;
             } catch (e) {
@@ -5431,20 +5419,12 @@
         function renderMarkPerformance(payload) {
             const list = document.getElementById("markPerformanceList");
             if (!list) return;
-            const profiles = payload?.profiles || {};
-            const summary = payload?.summary || {};
-            const fallbackStartDate = Object.values(profiles)
-                .map(value => String(value?.startDate || "").trim())
-                .filter(value => /^20\d{6}$/.test(value))
-                .sort()[0] || "";
-            const startDate = String(summary.startDate || fallbackStartDate).trim();
-            const fallbackProfile = Object.values(profiles).find(value => String(value?.startDate || "").trim() === startDate) || {};
-            const races = Number.isFinite(Number(summary.races)) ? Number(summary.races) : (Number(fallbackProfile.races) || 0);
+            const value = payload?.profiles?.上田 || {};
+            const races = Number(value.races) || 0;
             const heading = document.getElementById("markPerformanceHeadingText");
-            if (heading) heading.textContent = `本命の的中率（計${races}レース）`;
+            if (heading) heading.textContent = `上田の的中率（計${races}レース）`;
             list.replaceChildren();
-            [["上田", "上田"], ["千葉", "千葉"], ["確定", "確定"]].forEach(([profileKey, displayName]) => {
-                const value = profiles[profileKey] || {};
+            ["◎", "✓", "無"].forEach(displayName => {
                 const row = document.createElement("div");
                 row.className = "mark-performance-profile";
                 const title = document.createElement("div");
@@ -5452,7 +5432,7 @@
                 title.textContent = displayName;
                 const item = document.createElement("span");
                 item.className = "mark-performance-value";
-                const formatted = formatMarkPerformanceValue(value, "◎");
+                const formatted = formatMarkPerformanceValue(value, displayName);
                 item.textContent = formatted.rate === "-" ? "—" : formatted.rate;
                 const percent = document.createElement("span");
                 percent.className = "mark-performance-percent";
@@ -5549,19 +5529,6 @@
             return mark === "昇" ? "無" : mark;
         }
 
-        function combineMarkProfiles(ueda, chiba, raceIndex, horseIndex) {
-            const first = getProfileMark(ueda, raceIndex, horseIndex);
-            const second = getProfileMark(chiba, raceIndex, horseIndex);
-            if (first === "無" && second === "") return { mark: "無", owner: "上", asBlank: true };
-            if (first === "" && second === "無") return { mark: "無", owner: "千", asBlank: true };
-            if (first === "無" && second === "無") return { mark: "無", owner: "", asBlank: false };
-            if (first === "◯" && second === "◯") return { mark: "◎", owner: "", asBlank: false };
-            const priority = { "": 0, "無": 1, "✓": 2, "◯": 3, "◎": 4 };
-            const firstPriority = priority[first] || 0;
-            const secondPriority = priority[second] || 0;
-            return { mark: firstPriority >= secondPriority ? first : second, owner: "", asBlank: false };
-        }
-
         function hasExistingMarks() {
             return Array.from(document.querySelectorAll(".custom-select:not(.is-empty):not(.is-scratched)")).some(sel => {
                 const mark = getEffectiveMark(sel.querySelector(".selected"));
@@ -5569,24 +5536,17 @@
             });
         }
 
-        function applyMarkProfileEntries(entries, combined = false) {
-            const [first, second] = entries;
+        function applyMarkProfile(profile) {
             document.querySelectorAll(".custom-select").forEach(sel => {
                 const race = Number(sel.dataset.race);
                 const horse = Number(sel.dataset.horse);
                 if (!Number.isInteger(race) || race < 1 || race > TOTAL_RACES
                     || !Number.isInteger(horse) || horse < 1 || horse > HORSE_MAX
                     || sel.classList.contains("is-empty") || sel.classList.contains("is-scratched")) return;
-                const result = combined
-                    ? combineMarkProfiles(first, second, race - 1, horse - 1)
-                    : { mark: getProfileMark(first, race - 1, horse - 1), owner: "", asBlank: false };
                 const box = sel.querySelector(".selected");
                 if (!box) return;
-                box.textContent = result.mark;
-                if (result.owner) box.dataset.markOwner = result.owner;
-                else delete box.dataset.markOwner;
-                if (result.asBlank) box.dataset.markAsBlank = "true";
-                else delete box.dataset.markAsBlank;
+                box.textContent = getProfileMark(profile, race - 1, horse - 1);
+                clearMarkAttribution(box);
                 applyMarkBackground(sel, !!getEffectiveMark(box));
             });
             saveState();
@@ -5633,22 +5593,12 @@
             try {
                 const profiles = await fetchMarkProfiles({ force: true });
                 const entries = selectedMarkProfileEntries(profiles, selectedDate, selected);
-                if (selected === "combined") {
-                    const ueda = entries.上田;
-                    const chiba = entries.千葉;
-                    if (!ueda?.updatedAt || !chiba?.updatedAt) {
-                        showToast("印を保存してください", { type: "error" });
-                        return;
-                    }
-                    applyMarkProfileEntries([ueda, chiba], true);
-                } else {
-                    const profile = entries[selected];
-                    if (!profile?.updatedAt) {
-                        showToast("印を保存してください", { type: "error" });
-                        return;
-                    }
-                    applyMarkProfileEntries([profile], false);
+                const profile = entries[selected];
+                if (!profile?.updatedAt) {
+                    showToast("印を保存してください", { type: "error" });
+                    return;
                 }
+                applyMarkProfile(profile);
                 closeMarkProfileModal();
                 showToast("印を反映しました");
             } catch (e) {
