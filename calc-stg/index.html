@@ -1456,13 +1456,6 @@
             border-radius: 6px;
         }
 
-        .mark-profile-select-wrap {
-            display: flex;
-            flex-direction: column;
-            gap: 12px;
-            margin-top: 0;
-        }
-
         .mark-profile-date-tabs {
             align-self: stretch;
             width: 100%;
@@ -1521,37 +1514,6 @@
 
         .mark-profile-date-weekday.sunday {
             color: #d13b3b;
-        }
-
-        .mark-profile-select-wrap label {
-            color: #555;
-            font-size: 13px;
-        }
-
-        .mark-profile-select {
-            width: 100%;
-            min-height: 42px;
-            padding: 8px 10px;
-            border: 1px solid #d4d7dc;
-            border-radius: 8px;
-            background: #fff;
-            background-image: none;
-            color: #333;
-            font: inherit;
-            -webkit-appearance: none;
-            -moz-appearance: none;
-            appearance: none;
-        }
-
-        .mark-profile-select::-ms-expand {
-            display: none;
-        }
-
-        .mark-profile-select:focus,
-        .mark-profile-select:focus-visible {
-            outline: none;
-            box-shadow: none;
-            border-color: #d4d7dc;
         }
 
         .mark-profile-updated-at {
@@ -1880,12 +1842,7 @@
 
             <div id="markProfileDateTabs" class="mark-profile-date-tabs" role="tablist" aria-label="開催日"></div>
 
-            <div class="mark-profile-select-wrap">
-                <select id="markProfileSelect" class="mark-profile-select" onchange="syncMarkProfileSaveButton(); syncMarkProfileUpdatedAt();">
-                    <option value="上田">上田</option>
-                </select>
-                <div id="markProfileUpdatedAt" class="mark-profile-updated-at" aria-live="polite"></div>
-            </div>
+            <div id="markProfileUpdatedAt" class="mark-profile-updated-at" aria-live="polite"></div>
 
             <div class="mark-profile-actions">
                 <button id="markProfileSaveBtn" onclick="saveSelectedMarkProfile()">保存</button>
@@ -5169,7 +5126,6 @@
         const PROFILE_MARK_VALUES = new Set(MARKS);
 
         function syncMarkProfileSaveButton() {
-            const select = document.getElementById("markProfileSelect");
             const saveButton = document.getElementById("markProfileSaveBtn");
             const applyButton = document.getElementById("markProfileApplyBtn");
             if (!saveButton) return;
@@ -5178,9 +5134,8 @@
             const selectedDate = String(markProfileSelectedDate || activeDate).trim();
             const sameDate = !!activeDate && !!selectedDate && activeDate === selectedDate;
             saveButton.disabled = !hasMarks || !sameDate;
-            const selectedProfile = select?.value || "上田";
-            const entries = selectedMarkProfileEntries(markProfilesCache, selectedDate, selectedProfile);
-            const hasSavedProfile = !!entries?.[selectedProfile]?.updatedAt;
+            const entries = selectedMarkProfileEntries(markProfilesCache, selectedDate);
+            const hasSavedProfile = !!entries?.上田?.updatedAt;
             if (applyButton) applyButton.disabled = !markProfilesVerified || !sameDate || !hasSavedProfile;
         }
 
@@ -5236,7 +5191,7 @@
             });
         }
 
-        function selectedMarkProfileEntries(profiles, date, profileName = "") {
+        function selectedMarkProfileEntries(profiles, date) {
             const selectedDate = String(date || "").trim();
             const historyProfiles = profiles?.history?.[selectedDate]?.profiles;
             if (historyProfiles) return historyProfiles;
@@ -5261,19 +5216,16 @@
         }
 
         async function syncMarkProfileUpdatedAt() {
-            const select = document.getElementById("markProfileSelect");
             const display = document.getElementById("markProfileUpdatedAt");
-            if (!select || !display) return;
-
-            const selected = select.value || "上田";
+            if (!display) return;
             const selectedDate = String(markProfileSelectedDate || window.win5SourceDate || "").trim();
             const requestId = ++markProfileUpdatedAtRequestId;
             display.textContent = "更新日を取得中…";
             try {
                 const profiles = await fetchMarkProfiles();
                 if (requestId !== markProfileUpdatedAtRequestId) return;
-                const entries = selectedMarkProfileEntries(profiles, selectedDate, selected);
-                const updatedAt = formatMarkProfileUpdatedAt(entries?.[selected]?.updatedAt);
+                const entries = selectedMarkProfileEntries(profiles, selectedDate);
+                const updatedAt = formatMarkProfileUpdatedAt(entries?.上田?.updatedAt);
                 display.textContent = `更新日：${updatedAt || "未保存"}`;
             } catch (e) {
                 if (requestId === markProfileUpdatedAtRequestId) display.textContent = "更新日を取得できません";
@@ -5285,8 +5237,6 @@
             if (!modal) return;
             closeMarkProfileInfo();
             markProfileSelectedDate = getSelectedWin5TabDate();
-            const select = document.getElementById("markProfileSelect");
-            if (select && !select.value) select.value = "上田";
             markProfilesVerified = false;
             syncMarkProfileSaveButton();
             const updatedAt = document.getElementById("markProfileUpdatedAt");
@@ -5422,7 +5372,7 @@
             const value = payload?.profiles?.上田 || {};
             const races = Number(value.races) || 0;
             const heading = document.getElementById("markPerformanceHeadingText");
-            if (heading) heading.textContent = `上田の的中率（計${races}レース）`;
+            if (heading) heading.textContent = `的中率（計${races}レース）`;
             list.replaceChildren();
             ["◎", "✓", "無"].forEach(displayName => {
                 const row = document.createElement("div");
@@ -5553,8 +5503,7 @@
         }
 
         async function saveSelectedMarkProfile() {
-            const profile = document.getElementById("markProfileSelect")?.value || "上田";
-            if (!MARK_PROFILE_NAMES.includes(profile)) return;
+            const profile = "上田";
 
             const profileData = collectCurrentMarkProfile(profile);
             if (String(markProfileSelectedDate || window.win5SourceDate || "").trim() !== String(window.win5SourceDate || "").trim()) return;
@@ -5585,15 +5534,14 @@
         }
 
         async function applySelectedMarkProfile() {
-            const selected = document.getElementById("markProfileSelect")?.value || "上田";
             const selectedDate = String(markProfileSelectedDate || window.win5SourceDate || "").trim();
             if (selectedDate !== String(window.win5SourceDate || "").trim()) return;
             if (hasExistingMarks() && !confirm("現在の印が上書きされます。よろしいですか？")) return;
 
             try {
                 const profiles = await fetchMarkProfiles({ force: true });
-                const entries = selectedMarkProfileEntries(profiles, selectedDate, selected);
-                const profile = entries[selected];
+                const entries = selectedMarkProfileEntries(profiles, selectedDate);
+                const profile = entries.上田;
                 if (!profile?.updatedAt) {
                     showToast("印を保存してください", { type: "error" });
                     return;
